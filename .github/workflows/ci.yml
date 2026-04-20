@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Cucumber BDD (shard ${{ matrix.shard }}/${{ matrix.total }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+        total: [4]
+    env:
+      CI: "true"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright browser (Chromium)
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright OS deps (cached browser)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Compute feature shard
+        shell: bash
+        run: |
+          ALL=$(ls features/*.feature | sort)
+          FEATURES=$(echo "$ALL" \
+            | awk -v shard=${{ matrix.shard }} -v total=${{ matrix.total }} 'NR % total == shard % total' \
+            | tr '\n' ' ')
+          echo "Shard ${{ matrix.shard }}/${{ matrix.total }} will run:"
+          echo "$FEATURES" | tr ' ' '\n'
+          echo "FEATURES=$FEATURES" >> $GITHUB_ENV
+
+      - name: Run Cucumber (parallel scenarios inside shard)
+        run: npx cucumber-js --parallel 2 $FEATURES
+
+      - name: Upload Cucumber HTML/JSON report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cucumber-report-shard-${{ matrix.shard }}
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-screenshots-shard-${{ matrix.shard }}
+          path: reports/screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  aggregate:
+    name: Aggregate results
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all shard reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cucumber-report-shard-*
+          path: all-reports
+
+      - name: Upload combined reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: cucumber-reports-combined
+          path: all-reports
+          if-no-files-found: ignore
+          retention-days: 14

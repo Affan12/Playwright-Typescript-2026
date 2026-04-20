@@ -1,0 +1,21 @@
+{
+  "name": "playwright-typescript-bdd-framework",
+  "version": "1.0.0",
+  "description": "Cucumber BDD + Playwright + Page Object Model automation framework",
+  "private": true,
+  "scripts": {
+    "test": "cucumber-js",
+    "test:headed": "cross-env HEADED=1 cucumber-js",
+    "test:tag": "cucumber-js --tags",
+    "report": "echo Open reports/cucumber-report.html in a browser"
+  },
+  "devDependencies": {
+    "@cucumber/cucumber": "^12.8.1",
+    "@playwright/test": "^1.59.1",
+    "@types/node": "^25.6.0",
+    "dotenv": "^17.4.2",
+    "ts-node": "^10.9.2",
+    "tsconfig-paths": "^4.2.0",
+    "typescript": "^6.0.3"
+  }
+}
